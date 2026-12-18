@@ -1,0 +1,89 @@
+trigger:
+  branches:
+    include: [main, release/*]
+pr:
+  branches:
+    include: [main]
+schedules:
+  - cron: "0 2 * * *"
+    displayName: Nightly integration tests
+    branches:
+      include: [main]
+    always: true
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: ado-gh-migration/pipeline-templates
+      ref: refs/tags/v3
+variables:
+  - group: build-common
+  - group: loanorig-kv
+  - name: buildConfiguration
+    value: Release
+  - name: imageName
+    value: loan-origination-api
+pool:
+  name: Linux-Build
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        steps:
+          - task: UseDotNet@2
+            inputs:
+              version: 8.0.x
+          - task: PowerShell@2
+            displayName: Stamp version
+            inputs:
+              filePath: build/stamp-version.ps1
+              script: ./build/stamp-version.ps1 -AssemblyInfo src/**/AssemblyInfo.cs
+          - task: DotNetCoreCLI@2
+            displayName: Build
+            inputs:
+              command: build
+              projects: "**/*.csproj"
+              arguments: --configuration $(buildConfiguration)
+          - task: DotNetCoreCLI@2
+            displayName: Unit tests
+            inputs:
+              command: test
+              projects: "**/*UnitTests.csproj"
+          - task: SonarQubePrepare@5
+            inputs:
+              SonarQube: sonar-conn
+              scannerMode: MSBuild
+              projectKey: loan-origination-api
+          - task: SonarQubeAnalyze@5
+          - task: DotNetCoreCLI@2
+            displayName: Pack client SDK
+            inputs:
+              command: pack
+              packagesToPack: src/LoanOrigination.Client/*.csproj
+          - task: NuGetCommand@2
+            displayName: Push client SDK
+            inputs:
+              command: push
+              publishVstsFeed: Lending/lending-packages
+          - task: Docker@2
+            inputs:
+              command: buildAndPush
+              containerRegistry: jfrog-docker
+              repository: $(imageName)
+              tags: $(Build.BuildId)
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: deploy/helm
+              artifact: chart
+  - stage: IntegrationTests
+    condition: eq(variables['Build.Reason'], 'Schedule')
+    jobs:
+      - job: Integration
+        steps:
+          - script: dotnet test tests/LoanOrigination.IntegrationTests --filter Category=Integration
+            displayName: Integration tests against shared QA database
+  - template: stages/deploy-eks.yml@templates
+    parameters:
+      environment: dev
+      serviceConnection: aws-nonprod
+      cluster: lending-dev
