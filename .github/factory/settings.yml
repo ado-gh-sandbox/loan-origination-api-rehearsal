@@ -1,0 +1,23 @@
+# Repository settings for the standard workflow. Written by Pipeline Factory.
+# Edit values here and regenerate; the factory re-renders the workflow from them.
+standard: enterprise-aws@1.0.0
+type: dotnet-eks
+replaces: [loan-origination-api-ci]
+settings:
+  dotnet_version: '8.0'
+  helm_release: loan-origination-api
+  image: loan-origination-api
+  integration_tests: true
+  publish_packages: true
+  schedule: 0 2 * * *
+  smoke_tests: false
+  test_filter: Category!=Integration
+environments:
+  dev: {role: gh-loan-origination-api-dev, reviewers: [], cluster: lending-dev}
+decisions:
+  - {id: D01, capability: package.nuget, decision: setting, rule: R-10}
+  - {id: D02, capability: pool.self-hosted, decision: map, rule: R-01}
+  - {id: D03, capability: publish.nuget.azure-artifacts, decision: setting, rule: R-04}
+  - {id: D04, capability: script.version-stamp, decision: drop, rule: R-06}
+  - {id: D05, capability: test.integration, decision: setting, rule: R-09}
+  - {id: D06, capability: trigger.schedule, decision: setting, rule: R-07}
